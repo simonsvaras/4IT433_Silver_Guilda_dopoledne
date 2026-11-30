@@ -3,6 +3,8 @@ Verze 0.1 · Stav návrh ke schválení guildou Silver · Projekt Pražská dopr
 
 Tento dokument popisuje standart vrstva Silver projektu Pražská doprava v předmětu 4IT433. Vrstva Silver založená na čištěných entitách ve třetí normální formě (3NF). Tento standard popisuje pravidla pro pojmenování, typy a časy, deduplikaci, kvalitu dat, historizaci, pseudonymizaci a vstupy z Bronze. 
 
+Požadavky na vstupy z Bronze jsou v [samostatném dokumentu](Bronze_pozadavky.md).
+
 ## 1. Rozsah a model
 
 1. Silver obsahuje vyčištěná, typově správná, deduplikovaná a propojená data. Vrstva má analytikovi umožnit odpovědět na otázku DPP jedním čitelným dotazem.
@@ -75,7 +77,7 @@ Okamžiky se ukládají v UTC, kalendářní data v místním pražském kalend�
 | Zdroj | Zóna | Pravidlo |
 |---|---|---|
 | Fabric SQL (přepravní kontrola, péče o cestující) | `Europe/Prague` včetně letního času, bez označení zóny | Převést z `Europe/Prague` do UTC u všech sloupců `datetime2` (např. `CREATED_AT`, `PAYMENT_TIMESTAMP`, `SUBMITTED_AT`). |
-| Azure SQL (prodej, aplikace) | Parametr `source_timezone` v `meta_source_config` | Do ověření se čas ukládá i v původní podobě (`_raw`) a UTC sloupec nese příznak `_tz_verified = false`. Ověření viz oddíl 9. |
+| Azure SQL (prodej, aplikace) | Parametr `source_timezone` v `meta_source_config` | Do ověření se čas ukládá i v původní podobě (`_raw`) a UTC sloupec nese příznak `_tz_verified = false`. Ověření viz oddíl 8. |
 | API se známým posunem | Podle odpovědi | Převést na UTC. |
 | API, kde zónu určuje požadavek (Open-Meteo) | Podle parametru požadavku | Převést na UTC a evidovat použitou zónu. |
 | GTFS | Místní pražský provozní den | Bod 9 v oddílu 3. |
@@ -160,7 +162,7 @@ Historie se uchovává jen u dat, která se mění a jejichž historii potřebuj
 | Tabulky z Fabric SQL (načítá se jednou) | Jednorázově z Bronze, bez `MERGE` a SCD2 | Průběh pohledávky se skládá z datovaných událostí (vznik, platba, kroky vymáhání). |
 | Revizoři | Období platnosti `valid_from`, `valid_to` převzaté ze zdroje | Prázdné `valid_to` znamená „platí dosud“. Kontrola je mimo platnost, pokud k jejímu místnímu datu neexistuje platné období. |
 | Cestující | Jen aktuální stav | Zdroj má jednu verzi. |
-| Azure SQL (prodeje, aplikace) | Bronze ukládá všechny verze řádků. Silver bere poslední verzi podle `UPDATED_AT` (předpokládaný sloupec, ověří se po načtení, oddíl 9). | SCD2 jen tam, kde ho otázka potřebuje. Velké tabulky (`APP_EVENT`, `TICKET_SALE`) se nehistorizují. |
+| Azure SQL (prodeje, aplikace) | Bronze ukládá všechny verze řádků. Silver bere poslední verzi podle `UPDATED_AT` (předpokládaný sloupec, ověří se po načtení, oddíl 8). | SCD2 jen tam, kde ho otázka potřebuje. Velké tabulky (`APP_EVENT`, `TICKET_SALE`) se nehistorizují. |
 
 Klíč `silver_*_hist` je entita a začátek platnosti. Překrývající se období a konec platnosti před začátkem jsou DQ varování. Když linku 170 od 1. 12. převezme jiný dopravce, vznikne nová verze a kontrola z listopadu zůstane spojená s původním dopravcem.
 
@@ -209,30 +211,7 @@ Silver **nesmí** obsahovat nepseudonymizované osobní údaje. Výjimkou je `me
 | Interní | Provozní data bez přímé identifikace | Klíče `_sk`, `_id`, `person_sk`, `person_crm_id`, částky, stavy, `_loaded_at`, pseudonymizované klíče `_key` |
 | Veřejná | Veřejně dostupná data | GTFS, zastávky PID, linky, počasí |
 
-## 8. Požadavky na Bronze
-
-„Existující“ označuje požadavek uvedený v zadání. „Odvozený“ vychází z pravidel tohoto dokumentu.
-
-| Požadavek | Zdroj dat | Zdůvodnění | Stav |
-|---|---|---|---|
-| Technické sloupce `_source`, `_ingested_at`, `_run_id` na každém řádku | Všechny | Lineage, deduplikace, vazba na log běhu | Existující. V Bronze týmu 09 je jen `_loaded_at`. Pro tabulky Fabric SQL se hodnoty v Silver odvodí z `_loaded_at`, nové zdroje je mají od začátku. |
-| `_loaded_at` jako `datetime2` nebo text ISO 8601 v UTC | Všechny | Jednoznačný čas načtení | Odvozený (v Bronze týmu 09 je nyní text). |
-| Append-only, obsah beze změny | Všechny | Silver lze kdykoli přepočítat. | Existující |
-| Plné načtení všech tabulek Fabric SQL jedním během se stejným `_run_id`, bez dalšího přístupu ke zdroji | Fabric SQL | Konzistentní vazby. Zdroj se znovu dotazovat nesmí. | Existující. V Bronze týmu 09 nelze ověřit, protože `_run_id` chybí (jen `_loaded_at`). |
-| První plné načtení, dál jen přírůstky podle `UPDATED_AT` nebo `CREATED_AT` (sloupce Azure SQL se ověří po načtení), nejvýše jednou denně. Překryv okna 2 až 3 dny. | Azure SQL | Pozdě dorážející záznamy. Duplicity z překryvu odstraní Silver. | Existující, překryv okna je odvozený. |
-| Zachovat všechny verze změněných řádků | Azure SQL | Verze jsou podklad pro stav v čase a storna. | Odvozený |
-| Zdrojová časová zóna v metadatech, časy beze změny | Fabric SQL, Azure SQL | Zóna je potřeba pro převod na UTC. | Odvozený |
-| Typy a částky beze ztrátového převodu, ztráty zdokumentovat | Fabric SQL, Azure SQL | Fabric SQL nelze načíst znovu. | Odvozený |
-| Technický `_sk` i byznys `_id` klíč beze změny | Fabric SQL | Vazby ve zdroji vedou přes `_sk`. | Odvozený |
-| Surové odpovědi API jako soubory, stažení nejvýše jednou denně | API a otevřená data | Nelze volat API opakovaně kvůli stejným datům. | Existující |
-| Datum snímku u denních souborů | GTFS, zastávky PID | Platnost verzí v SCD2. | Odvozený |
-| Čas pozorování ze zdroje | Golemio | Deduplikace poloh a odjezdů. | Odvozený |
-| Evidence časového pásma požadavku | Open-Meteo | Převod na UTC. | Odvozený |
-| Log všech pokusů o stažení, i neúspěšných | API a denní sběr | Metrika úplnosti sběru. | Existující |
-| Zachycení změny schématu (schema drift) | Azure SQL, API | Nový sloupec se neztratí. | Existující |
-| Omezený přístup k tabulkám s osobními údaji | `CESTUJICI`, `PODNET_CESTUJICIHO`, `APP_USER` | Pseudonymizace probíhá až v Silver. | Odvozený |
-
-## 9. Ověření po načtení Azure SQL
+## 8. Ověření po načtení Azure SQL
 
 Dvě vlastnosti zdrojů nelze zatím ověřit, protože tabulky Azure SQL nejsou v Bronze. Pro obě platí pravidla v oddílech 3 a 7. Po prvním načtení se provádí následující kontrola.
 
