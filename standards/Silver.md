@@ -1,6 +1,6 @@
 # Standard vrstvy Silver
 
-Vrstva Silver projektu Pražská doprava v MS Fabric je založená na čištěných entitách ve třetí normální formě (3NF). Tento standard stanoví pravidla pro pojmenování, typy a časy, deduplikaci, kvalitu dat, historizaci, pseudonymizaci a vstupy z Bronze. Vychází z části B dokumentu „Vrstva Silver: zvolený model a pravidla“.
+Tento dokument popisuje standart vrstva Silver projektu Pražská doprava v předmětu 4IT433. Vrstva Silver založená na čištěných entitách ve třetí normální formě (3NF). Tento standard popisuje pravidla pro pojmenování, typy a časy, deduplikaci, kvalitu dat, historizaci, pseudonymizaci a vstupy z Bronze. 
 
 ## Část B. Pravidla
 
